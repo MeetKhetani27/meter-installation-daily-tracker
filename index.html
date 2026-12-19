@@ -140,11 +140,7 @@ tr.off td:not(:last-child){opacity:.55}
     <button class="btn ghost" id="dl">Export CSV</button>
   </div>
   <div id="firebaseAuth" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;width:100%;margin-top:8px">
-    <input id="fbEmail" type="email" autocomplete="username" placeholder="Firebase email" style="max-width:190px;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)">
-    <input id="fbPassword" type="password" autocomplete="current-password" placeholder="Password" style="max-width:150px;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)">
-    <button class="btn" id="fbLogin" type="button">Sign in</button>
-    <button class="btn ghost" id="fbLogout" type="button" hidden>Sign out</button>
-    <small id="fbUser" style="color:var(--mute)">Sign in to connect to cloud storage.</small>
+    <small id="fbUser" style="color:var(--mute)">Connecting automatically to shared Firebase storage…</small>
   </div>
 </header>
 
@@ -276,7 +272,7 @@ function trend(ks,tt,A){
 /* ---------- CSV ---------- */
 function handle(file){
  if(!file)return;
- if(!currentUser||!isAdmin){alert("Sign in with an authorized Firebase admin account before uploading CSV files.");return}
+ if(!currentUser){alert("Firebase is still connecting. Please try again in a moment.");return}
  const bar=$("bar"),bf=$("barf");bar.style.display="block";bf.style.width="0";
  $("fileinfo").textContent="Reading "+file.name+"…";
  const found={};let rows=0,hit=0;const E=EMP.map(e=>[e.id,e.match]);
@@ -298,24 +294,21 @@ function setRange(m){const ks=Object.keys(days).sort();if(!ks.length)return;cons
 
 /* ---------- storage ---------- */
 async function save(){
- if(!currentUser||!docRef){$("sync").textContent="Sign in required to save";return}
- if(!isAdmin){$("sync").textContent="Admin permission required to upload";return}
+ if(!currentUser||!docRef){$("sync").textContent="Firebase is not connected yet";return}
  try{await docRef.set({days,updatedAt:Date.now(),updatedBy:currentUser.uid});$("sync").textContent="Saved to Firebase"}
  catch(e){console.error(e);$("sync").textContent="Firebase save failed: "+e.message}
 }
 async function saveEmp(){render();
- if(!setRef||!currentUser||!isAdmin){$("sync").textContent="Admin permission required";return}
+ if(!setRef||!currentUser){$("sync").textContent="Firebase is not connected yet";return}
  try{await setRef.set({list:EMP,updatedAt:Date.now(),updatedBy:currentUser.uid});$("sync").textContent="Employees saved to Firebase"}
  catch(e){console.error(e);$("sync").textContent="Employee save failed: "+e.message}
 }
 function connectUser(user){
- currentUser=user||null;isAdmin=!!user&&ADMIN_UIDS.includes(user.uid);authDone=true;
- $("fbLogout").hidden=!user;$("fbLogin").hidden=!!user;
- $("fbEmail").hidden=!!user;$("fbPassword").hidden=!!user;
- $("fbUser").textContent=user?(user.email+(isAdmin?" • Admin":" • Read-only")):"Sign in to connect to cloud storage.";
+ currentUser=user||null;isAdmin=!!user;authDone=true;
+ $("fbUser").textContent=user?"Connected automatically • Shared live data":"Connecting to Firebase automatically…";
  if(daysUnsub){daysUnsub();daysUnsub=null}if(empUnsub){empUnsub();empUnsub=null}
  docRef=null;setRef=null;
- if(!user){$("dot").className="dot";$("sync").textContent="Not connected — sign in";render();return}
+ if(!user){$("dot").className="dot";$("sync").textContent="Connecting to Firebase…";render();return}
  docRef=db.collection("tracker").doc("main");setRef=db.collection("settings").doc("employees");
  $("sync").textContent="Connecting to Firebase…";
  daysUnsub=docRef.onSnapshot(s=>{
@@ -329,18 +322,17 @@ async function boot(){
  try{
   if(firebaseConfig.apiKey==="YOUR_API_KEY"||firebaseConfig.projectId==="YOUR_PROJECT_ID")throw new Error("Add your Firebase web app config in firebaseConfig first.");
   firebase.initializeApp(firebaseConfig);auth=firebase.auth();db=firebase.firestore();
-  auth.onAuthStateChanged(connectUser);
+  auth.onAuthStateChanged(user=>{
+   if(user){connectUser(user);return}
+   $("sync").textContent="Starting anonymous Firebase session…";
+   auth.signInAnonymously().catch(e=>{
+    $("sync").textContent="Anonymous sign-in failed: "+e.message;
+    $("fbUser").textContent="Enable Anonymous sign-in in Firebase Console.";
+    console.error(e);
+   });
+  });
  }catch(e){$("sync").textContent=e.message;$("fbUser").textContent="Firebase setup is not complete.";authDone=true;render();console.error(e)}
 }
-$("fbLogin").onclick=async()=>{
- const email=$("fbEmail").value.trim(),password=$("fbPassword").value;
- if(!auth){alert("Complete Firebase configuration first.");return}
- if(!email||!password){alert("Enter your Firebase Authentication email and password.");return}
- try{await auth.signInWithEmailAndPassword(email,password);$("fbPassword").value=""}
- catch(e){alert("Firebase sign-in failed: "+e.message)}
-};
-$("fbLogout").onclick=()=>auth&&auth.signOut();
-
 /* ---------- admin panel (CRUD) ---------- */
 function renderAdmin(){
  const ad=location.hash==="#admin";
